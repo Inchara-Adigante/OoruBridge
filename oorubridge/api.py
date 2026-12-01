@@ -347,3 +347,41 @@ def payout_paid(payout_id: int, req: PayoutPaid, con=Depends(get_con)) -> dict:
     if row is None:
         raise HTTPException(409, "payout not found or already paid")
     return row
+
+
+INSIGHT_ORDER = {"popular_items": "city, rank_in_city, product", "delivery_times": "city",
+                 "seller_revenue": "month, seller", "festival_demand": "festival, uplift DESC"}
+
+
+def insight(con, view: str, where: str = "", params: tuple = ()) -> list[dict]:
+    return con.execute(f"SELECT * FROM insights.{view} {where} ORDER BY {INSIGHT_ORDER[view]}", params).fetchall()
+
+
+@app.get("/insights/popular-items", dependencies=[Depends(require_admin)])
+def popular_items(city: str | None = None, top: int = Query(10, ge=1, le=100), con=Depends(get_con)) -> list[dict]:
+    """Best sellers per city by units (cancelled orders excluded)."""
+    return insight(con, "popular_items", "WHERE rank_in_city <= %s AND (%s::text IS NULL OR city ILIKE %s)",
+                   (top, city, city))
+
+
+@app.get("/insights/delivery-times", dependencies=[Depends(require_admin)])
+def delivery_times(con=Depends(get_con)) -> list[dict]:
+    """Paid-to-delivered days (p50, p90), share delivered within the promised window, and time in US customs."""
+    return insight(con, "delivery_times")
+
+
+@app.get("/insights/festival-demand", dependencies=[Depends(require_admin)])
+def festival_demand(festival: str | None = None, con=Depends(get_con)) -> list[dict]:
+    """Units per day in the two weeks before each festival vs. normal days, by category."""
+    return insight(con, "festival_demand", "WHERE %s::text IS NULL OR festival ILIKE %s", (festival, festival))
+
+
+@app.get("/insights/seller-revenue", dependencies=[Depends(require_admin)])
+def seller_revenue(con=Depends(get_con)) -> list[dict]:
+    return insight(con, "seller_revenue")
+
+
+@app.get("/sellers/me/revenue")
+def my_revenue(seller=Depends(current_seller), con=Depends(get_con)) -> list[dict]:
+    """The shop's own monthly orders, units and revenue in INR."""
+    return insight(con, "seller_revenue", "WHERE seller = %s", (seller["name"],))

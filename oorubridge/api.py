@@ -11,7 +11,7 @@ import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, ValidationError
 
-from oorubridge import db, payments, sellers
+from oorubridge import db, inventory, payments, sellers
 from oorubridge.pricing import QuoteError, quote
 
 app = FastAPI(title="OoruBridge", version="0.1.0",
@@ -73,6 +73,23 @@ class NewSeller(BaseModel):
     contact_email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     bank_ifsc: str = Field(pattern=r"^[A-Za-z]{4}0[A-Za-z0-9]{6}$", examples=["SBIN0001234"])
     bank_account: str = Field(pattern=r"^[0-9]{9,18}$", description="Only the last 4 digits are stored")
+
+
+class NewProduct(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    category: str = Field(examples=["sweets_snacks"])
+    description: str = Field("", max_length=500)
+    price_inr: Decimal = Field(gt=0, decimal_places=2)
+    weight_g: int = Field(gt=0, le=20000)
+    shelf_life_days: int | None = Field(None, gt=0)
+    stock: int = Field(0, ge=0)
+
+
+class ProductUpdate(BaseModel):
+    price_inr: Decimal | None = Field(None, gt=0, decimal_places=2)
+    add_stock: int = Field(0, description="Change in stock, e.g. 50 after a new batch or -2 for damaged items")
+    active: bool | None = None
+    description: str | None = Field(None, max_length=500)
 
 
 def current_seller(x_seller_key: str | None = Header(None), con=Depends(get_con)) -> dict:
@@ -255,3 +272,45 @@ def verify_seller(seller_id: int, con=Depends(get_con)) -> dict:
     if row is None:
         raise HTTPException(404, "seller not found")
     return row
+
+
+@app.get("/sellers/me/products")
+def seller_products(seller=Depends(current_seller), con=Depends(get_con)) -> list[dict]:
+    """The shop's own products, including inactive ones, with low-stock flags."""
+    return inventory.my_products(con, seller["seller_id"])
+
+
+@app.post("/sellers/me/products", status_code=201)
+def seller_add_product(req: NewProduct, seller=Depends(current_seller), con=Depends(get_con)) -> dict:
+    try:
+        return inventory.add_product(con, seller["seller_id"], **req.model_dump())
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@app.patch("/sellers/me/products/{product_id}")
+def seller_update_product(product_id: int, req: ProductUpdate, seller=Depends(current_seller),
+                          con=Depends(get_con)) -> dict:
+    """New prices apply to new orders only; existing orders keep the price they were placed at."""
+    try:
+        return inventory.update_product(con, seller["seller_id"], product_id, **req.model_dump())
+    except inventory.Forbidden as e:
+        raise HTTPException(404, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@app.get("/sellers/me/orders")
+def seller_orders(seller=Depends(current_seller), con=Depends(get_con)) -> list[dict]:
+    """Paid orders with this shop's items still to pack, oldest first."""
+    return inventory.orders_to_pack(con, seller["seller_id"])
+
+
+@app.post("/sellers/me/orders/{order_id}/packed")
+def seller_packed(order_id: int, seller=Depends(current_seller), con=Depends(get_con)) -> dict:
+    try:
+        return inventory.mark_packed(con, seller["seller_id"], seller["name"], order_id)
+    except inventory.Forbidden as e:
+        raise HTTPException(404, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e

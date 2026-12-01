@@ -9,9 +9,31 @@ Malleshwaram, the masala mill in Basavanagudi, the silk centre in Chickpet) with
 Customers see one honest, all-in price in dollars before they order: item cost, international shipping, estimated
 import duty and fees, plus a delivery window and a warning if something perishable might not survive the trip.
 
-> **Status:** stage 2 done. Customers can browse, get an all-in quote, sign up, order without overselling, pay
-> through a signed webhook, and follow their parcel from the Bengaluru shop to their door. Seller tools are next
-> (see the [roadmap](#roadmap)).
+> **Status:** all six roadmap stages are done. Customers shop in English or Kannada, see one all-in price, order
+> without overselling, pay through a signed webhook and follow their parcel to the door. Shops manage their own
+> catalog, packing and INR payouts. Staff verify shops and read the insights.
+
+![OoruBridge storefront](docs/images/storefront-en.png)
+
+## Storefront
+
+Served by the same app at `http://localhost:8000`. Browse by category or search, pick San Jose or Denver, and the
+cart shows the all-in price (items, air shipping by weight, estimated duty, fee) and the delivery window as you go,
+with a warning when something perishable might not survive the trip. Checkout creates the account and places the
+order with an idempotency key, so a double click or a retry after a network error can't create two orders. Tracking
+shows each step from the Bengaluru shop to the door, with an estimated delivery window.
+
+**English and ಕನ್ನಡ.** Every text, category, order status and city name exists in both languages
+([i18n.json](oorubridge/static/i18n.json)); dates are shown in the chosen language, and the choice is remembered.
+Tests check that every key is translated, that the Kannada strings really are Kannada script, and that placeholders
+match. Product names and seller-entered text stay as the shop wrote them.
+
+| Kannada, dark mode | Tracking in Kannada | Phone |
+|---|---|---|
+| ![Storefront in Kannada](docs/images/storefront-kn-dark.png) | ![Tracking in Kannada](docs/images/tracking-kn.png) | ![Phone](docs/images/storefront-kn-mobile.png) |
+
+Plain HTML, CSS and JavaScript, no build step. Light and dark themes, keyboard-friendly, no horizontal scrolling
+on phones.
 
 ## How it works
 
@@ -164,8 +186,8 @@ Requirements: Python 3.11+ and PostgreSQL 16 (local, or `docker compose up -d`).
 ```bash
 make venv            # virtualenv + dependencies
 make setup           # create the database, apply migrations, load the sample catalog
-make run             # API on http://localhost:8000
-make test            # 61 tests: pricing, customers, checkout (including a concurrency race), payments, tracking
+make run             # storefront on http://localhost:8000, API docs on /docs
+make test            # 66 tests: pricing, checkout and concurrency races, payments, tracking, sellers, payouts, insights, storefront
 ```
 
 With Docker's database, first run `export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/oorubridge`.
@@ -178,12 +200,19 @@ OoruBridge/
 │   ├── pricing.py        landed-cost rules (pure functions, no database)
 │   ├── db.py             queries, checkout, cancellation, tracking
 │   ├── payments.py       signed, idempotent payment webhooks
-│   └── api.py            FastAPI app
+│   ├── sellers.py        onboarding, hashed API keys, verification
+│   ├── inventory.py      shops' own catalog, stock deltas, multi-shop packing
+│   ├── payouts.py        INR payouts with commission, each share paid once
+│   ├── simulate.py       a year of festival-shaped order history
+│   ├── static/           storefront: index.html, app.js, styles.css, i18n.json (English + Kannada)
+│   └── api.py            FastAPI app (customers, sellers, staff) + storefront
 ├── db/
-│   ├── migrations/       001 schema · 002 ZIP rules · 003 checkout idempotency · 004 payments · 005 status rules
+│   ├── migrations/       001 schema · 002 ZIP rules · 003 idempotency · 004 payments · 005 status rules
+│   │                     006 seller accounts · 007 packing · 008 payouts · 009 insights
 │   └── seed/             sample Bengaluru shops and products
-├── scripts/migrate.py    applies migrations once, with checksums; --seed loads sample data
-├── tests/                pricing, catalog, customers, checkout, payments and tracking tests
+├── scripts/              migrate.py (once-only, checksummed; --seed) · insights_report.py
+├── docs/                 insights.md, screenshots
+├── tests/                66 tests across every feature
 └── docker-compose.yml · Makefile · .github/workflows/ci.yml
 ```
 
@@ -196,8 +225,8 @@ OoruBridge/
 | **2. Payments & tracking** | Signed, idempotent payment webhooks; refunds flagged; step-by-step tracking enforced by the database, with delivery estimates | ✅ Done |
 | **3. Seller tools** | Onboarding with hashed API keys and staff verification, own catalog and stock deltas, multi-shop packing, payouts in INR | ✅ Done |
 | **4. Data & insights** | Insight views (best sellers per city, delivery performance, festival demand, shop revenue), staff and shop endpoints, a year of simulated history, generated report | ✅ Done |
-| **5. Frontend** | Web storefront in English and Kannada | Planned |
+| **5. Frontend** | Storefront in English and Kannada: catalog, live all-in cart, checkout, tracking; light/dark, phone-friendly | ✅ Done |
 
 ## Tech
 
-Python, FastAPI, Pydantic, PostgreSQL 16, psycopg 3, pytest, Docker, GitHub Actions.
+Python, FastAPI, Pydantic, PostgreSQL 16 (PL/pgSQL triggers, advisory locks, analytics views), psycopg 3, HTML/CSS/JavaScript, pytest, Docker, GitHub Actions.

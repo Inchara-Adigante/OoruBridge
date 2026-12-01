@@ -1,20 +1,25 @@
 """
-OoruBridge API (first slice): browse Bengaluru shops' products and get an all-in price for delivery
-to San Jose or Denver.
+OoruBridge API and storefront: Bengaluru shops sell to customers in San Jose and Denver.
 
-Run:  uvicorn oorubridge.api:app --reload      then open http://localhost:8000/docs
+    customers   browse, all-in quotes, checkout, tracking (and the web storefront at /)
+    sellers     onboarding, own catalog and stock, packing, earnings and payouts
+    staff       seller verification, payout runs, insights
+
+Run:  uvicorn oorubridge.api:app --reload      then open http://localhost:8000 (shop) or /docs (API)
 """
 from collections.abc import Iterator
 from decimal import Decimal
+from pathlib import Path
 
 import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from oorubridge import db, inventory, payments, payouts, sellers
 from oorubridge.pricing import QuoteError, quote
 
-app = FastAPI(title="OoruBridge", version="0.1.0",
+app = FastAPI(title="OoruBridge", version="1.0.0",
               description="Shop from Bengaluru, delivered to San Jose and Denver.")
 
 
@@ -385,3 +390,7 @@ def seller_revenue(con=Depends(get_con)) -> list[dict]:
 def my_revenue(seller=Depends(current_seller), con=Depends(get_con)) -> list[dict]:
     """The shop's own monthly orders, units and revenue in INR."""
     return insight(con, "seller_revenue", "WHERE seller = %s", (seller["name"],))
+
+
+# The storefront (English and Kannada) is served from the same app. Mounted last, so API routes match first.
+app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="storefront")

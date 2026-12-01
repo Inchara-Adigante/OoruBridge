@@ -82,6 +82,8 @@ All amounts use `Decimal` and are rounded per line, so the parts always add up t
 | `GET /sellers/me/orders` · `POST /sellers/me/orders/{id}/packed` | Paid orders the shop still has to pack; mark its part packed |
 | `GET /sellers/me/earnings` · `GET /sellers/me/payouts` | What the next payout will be, and past payouts |
 | `POST /admin/payouts/run` · `POST /admin/payouts/{id}/paid` | Staff create payouts and record the bank transfer reference |
+| `GET /insights/popular-items` · `/delivery-times` · `/festival-demand` · `/seller-revenue` | Staff analytics (header `X-Admin-Key`) |
+| `GET /sellers/me/revenue` | A shop's own monthly orders, units and revenue |
 | `GET /health` | Health check |
 
 Interactive docs at `http://localhost:8000/docs`.
@@ -112,6 +114,25 @@ the shop. For payouts we store the bank IFSC and the last 4 digits of the accoun
   minus OoruBridge's commission (10% by default, set per shop). A payout run gathers each shop's unpaid shares;
   every (order, shop) share can be in only one payout (primary key), parallel runs are serialized per shop, and the
   bank reference is unique, so one transfer can't be recorded twice.
+
+## Insights
+
+Analytics views in the `insights` schema answer the questions the team and the shops ask. To see them with data,
+simulate a year of orders (demand shaped by the Bengaluru festival calendar, every order with a full delivery
+timeline) and write the report:
+
+```bash
+python scripts/migrate.py --reset --seed && python -m oorubridge.simulate && python scripts/insights_report.py
+```
+
+Highlights from [docs/insights.md](docs/insights.md) (simulated data):
+
+| Question | Answer |
+|---|---|
+| Does the festival calendar matter? | In the two weeks before **Deepavali**, sweets sell **3.4×** and sarees **3.2×** their normal daily volume; Ugadi lifts spices 1.5× |
+| Are we delivering on time? | **96%** within the promised window; median 5.8 days to San Jose, 6.8 to Denver (US customs takes ~1 day longer for Denver parcels via Chicago) |
+| What sells? | Malleshwaram sweets are the top 3 in both cities; filter coffee is 4th |
+| Who earns the most? | Chickpet Silk Centre: ₹97.9 lakh from 622 orders (₹15,732 an order), against ₹787 an order for sweets |
 
 ## Payments and tracking
 
@@ -144,7 +165,7 @@ Requirements: Python 3.11+ and PostgreSQL 16 (local, or `docker compose up -d`).
 make venv            # virtualenv + dependencies
 make setup           # create the database, apply migrations, load the sample catalog
 make run             # API on http://localhost:8000
-make test            # 55 tests: pricing, customers, checkout (including a concurrency race), payments, tracking
+make test            # 61 tests: pricing, customers, checkout (including a concurrency race), payments, tracking
 ```
 
 With Docker's database, first run `export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/oorubridge`.
@@ -174,7 +195,7 @@ OoruBridge/
 | **1. Orders** | Customers with delivery-area checks, checkout with prices and exchange rate frozen, stock that can't be oversold, safe retries, cancellation, order history | ✅ Done |
 | **2. Payments & tracking** | Signed, idempotent payment webhooks; refunds flagged; step-by-step tracking enforced by the database, with delivery estimates | ✅ Done |
 | **3. Seller tools** | Onboarding with hashed API keys and staff verification, own catalog and stock deltas, multi-shop packing, payouts in INR | ✅ Done |
-| **4. Data & insights** | Pipeline from orders and tracking into a warehouse: popular items per city, delivery times, festival demand (Diwali, Ugadi) | Planned |
+| **4. Data & insights** | Insight views (best sellers per city, delivery performance, festival demand, shop revenue), staff and shop endpoints, a year of simulated history, generated report | ✅ Done |
 | **5. Frontend** | Web storefront in English and Kannada | Planned |
 
 ## Tech

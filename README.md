@@ -78,6 +78,8 @@ All amounts use `Decimal` and are rounded per line, so the parts always add up t
 | `POST /sellers` | A Bengaluru shop signs up and gets its API key (shown once) |
 | `GET /sellers/me` | The shop's profile (header `X-Seller-Key`) |
 | `GET /admin/sellers/pending` · `POST /admin/sellers/{id}/verify` | Staff verify new shops (header `X-Admin-Key`) |
+| `GET/POST /sellers/me/products` · `PATCH /sellers/me/products/{id}` | A shop's own catalog: add products, change prices, adjust stock (+/−), deactivate |
+| `GET /sellers/me/orders` · `POST /sellers/me/orders/{id}/packed` | Paid orders the shop still has to pack; mark its part packed |
 | `GET /health` | Health check |
 
 Interactive docs at `http://localhost:8000/docs`.
@@ -98,6 +100,12 @@ Interactive docs at `http://localhost:8000/docs`.
 New shops sign up themselves and receive an API key once; only its SHA-256 is stored, so a database leak doesn't
 expose keys. A shop's products stay hidden from customers (catalog, quotes and checkout) until OoruBridge staff verify
 the shop. For payouts we store the bank IFSC and the last 4 digits of the account, never the full account number.
+
+- **Stock changes are deltas** ("+50 made today", "−2 damaged"), never "set to 50": a delta can't overwrite a sale
+  that happened a millisecond earlier. Tested with 19 checkouts and 5 restocks at the same moment.
+- **New prices apply to new orders only**; orders keep the price they were placed at.
+- **One order, several shops.** Each shop sees only its own items to pack and marks its part done; the order moves
+  to *packed* in the same transaction as the last shop's confirmation.
 
 ## Payments and tracking
 
@@ -130,7 +138,7 @@ Requirements: Python 3.11+ and PostgreSQL 16 (local, or `docker compose up -d`).
 make venv            # virtualenv + dependencies
 make setup           # create the database, apply migrations, load the sample catalog
 make run             # API on http://localhost:8000
-make test            # 45 tests: pricing, customers, checkout (including a concurrency race), payments, tracking
+make test            # 51 tests: pricing, customers, checkout (including a concurrency race), payments, tracking
 ```
 
 With Docker's database, first run `export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/oorubridge`.
@@ -159,7 +167,7 @@ OoruBridge/
 | **0. Setup** | Schema, sample catalog, landed-cost quote API, tests, CI | ✅ Done |
 | **1. Orders** | Customers with delivery-area checks, checkout with prices and exchange rate frozen, stock that can't be oversold, safe retries, cancellation, order history | ✅ Done |
 | **2. Payments & tracking** | Signed, idempotent payment webhooks; refunds flagged; step-by-step tracking enforced by the database, with delivery estimates | ✅ Done |
-| **3. Seller tools** | Seller onboarding and verification ✅, inventory updates, payouts in INR | In progress |
+| **3. Seller tools** | Seller onboarding and verification ✅, inventory and packing ✅, payouts in INR | In progress |
 | **4. Data & insights** | Pipeline from orders and tracking into a warehouse: popular items per city, delivery times, festival demand (Diwali, Ugadi) | Planned |
 | **5. Frontend** | Web storefront in English and Kannada | Planned |
 

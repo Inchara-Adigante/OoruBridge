@@ -11,7 +11,7 @@ import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, ValidationError
 
-from oorubridge import db, inventory, payments, sellers
+from oorubridge import db, inventory, payments, payouts, sellers
 from oorubridge.pricing import QuoteError, quote
 
 app = FastAPI(title="OoruBridge", version="0.1.0",
@@ -90,6 +90,11 @@ class ProductUpdate(BaseModel):
     add_stock: int = Field(0, description="Change in stock, e.g. 50 after a new batch or -2 for damaged items")
     active: bool | None = None
     description: str | None = Field(None, max_length=500)
+
+
+class PayoutPaid(BaseModel):
+    reference: str = Field(min_length=6, max_length=40, examples=["SBIN426117458362"],
+                           description="Bank transfer reference (e.g. NEFT UTR)")
 
 
 def current_seller(x_seller_key: str | None = Header(None), con=Depends(get_con)) -> dict:
@@ -314,3 +319,31 @@ def seller_packed(order_id: int, seller=Depends(current_seller), con=Depends(get
         raise HTTPException(404, str(e)) from e
     except ValueError as e:
         raise HTTPException(409, str(e)) from e
+
+
+@app.get("/sellers/me/earnings")
+def seller_earnings(seller=Depends(current_seller), con=Depends(get_con)) -> dict:
+    """Delivered orders not paid out yet, and the amount of the next payout after commission."""
+    return payouts.earnings(con, seller["seller_id"])
+
+
+@app.get("/sellers/me/payouts")
+def seller_payouts(seller=Depends(current_seller), con=Depends(get_con)) -> list[dict]:
+    return payouts.history(con, seller["seller_id"])
+
+
+@app.post("/admin/payouts/run", dependencies=[Depends(require_admin)])
+def run_payouts(con=Depends(get_con)) -> list[dict]:
+    """Create a pending payout for every shop with unpaid delivered orders. Running it again pays nothing twice."""
+    return payouts.run_payouts(con)
+
+
+@app.post("/admin/payouts/{payout_id}/paid", dependencies=[Depends(require_admin)])
+def payout_paid(payout_id: int, req: PayoutPaid, con=Depends(get_con)) -> dict:
+    try:
+        row = payouts.mark_paid(con, payout_id, req.reference)
+    except psycopg.errors.UniqueViolation as e:
+        raise HTTPException(409, "this bank reference is already recorded on another payout") from e
+    if row is None:
+        raise HTTPException(409, "payout not found or already paid")
+    return row

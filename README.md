@@ -80,6 +80,8 @@ All amounts use `Decimal` and are rounded per line, so the parts always add up t
 | `GET /admin/sellers/pending` · `POST /admin/sellers/{id}/verify` | Staff verify new shops (header `X-Admin-Key`) |
 | `GET/POST /sellers/me/products` · `PATCH /sellers/me/products/{id}` | A shop's own catalog: add products, change prices, adjust stock (+/−), deactivate |
 | `GET /sellers/me/orders` · `POST /sellers/me/orders/{id}/packed` | Paid orders the shop still has to pack; mark its part packed |
+| `GET /sellers/me/earnings` · `GET /sellers/me/payouts` | What the next payout will be, and past payouts |
+| `POST /admin/payouts/run` · `POST /admin/payouts/{id}/paid` | Staff create payouts and record the bank transfer reference |
 | `GET /health` | Health check |
 
 Interactive docs at `http://localhost:8000/docs`.
@@ -106,6 +108,10 @@ the shop. For payouts we store the bank IFSC and the last 4 digits of the accoun
 - **New prices apply to new orders only**; orders keep the price they were placed at.
 - **One order, several shops.** Each shop sees only its own items to pack and marks its part done; the order moves
   to *packed* in the same transaction as the last shop's confirmation.
+- **Payouts in INR.** A shop earns its items' value (at the order's frozen price) once the order is *delivered*,
+  minus OoruBridge's commission (10% by default, set per shop). A payout run gathers each shop's unpaid shares;
+  every (order, shop) share can be in only one payout (primary key), parallel runs are serialized per shop, and the
+  bank reference is unique, so one transfer can't be recorded twice.
 
 ## Payments and tracking
 
@@ -138,7 +144,7 @@ Requirements: Python 3.11+ and PostgreSQL 16 (local, or `docker compose up -d`).
 make venv            # virtualenv + dependencies
 make setup           # create the database, apply migrations, load the sample catalog
 make run             # API on http://localhost:8000
-make test            # 51 tests: pricing, customers, checkout (including a concurrency race), payments, tracking
+make test            # 55 tests: pricing, customers, checkout (including a concurrency race), payments, tracking
 ```
 
 With Docker's database, first run `export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/oorubridge`.
@@ -167,7 +173,7 @@ OoruBridge/
 | **0. Setup** | Schema, sample catalog, landed-cost quote API, tests, CI | ✅ Done |
 | **1. Orders** | Customers with delivery-area checks, checkout with prices and exchange rate frozen, stock that can't be oversold, safe retries, cancellation, order history | ✅ Done |
 | **2. Payments & tracking** | Signed, idempotent payment webhooks; refunds flagged; step-by-step tracking enforced by the database, with delivery estimates | ✅ Done |
-| **3. Seller tools** | Seller onboarding and verification ✅, inventory and packing ✅, payouts in INR | In progress |
+| **3. Seller tools** | Onboarding with hashed API keys and staff verification, own catalog and stock deltas, multi-shop packing, payouts in INR | ✅ Done |
 | **4. Data & insights** | Pipeline from orders and tracking into a warehouse: popular items per city, delivery times, festival demand (Diwali, Ugadi) | Planned |
 | **5. Frontend** | Web storefront in English and Kannada | Planned |
 

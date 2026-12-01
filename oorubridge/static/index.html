@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OoruBridge</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+Tamma+2:wght@600;800&family=Noto+Sans+Kannada:wght@400;600&family=Noto+Sans:wght@400;600&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="#shop" aria-label="OoruBridge home">
+      <span class="mark" aria-hidden="true">ಊರು</span>
+      <span class="brand-text"><b>OoruBridge</b><small data-t="tagline"></small></span>
+    </a>
+    <nav class="nav">
+      <a href="#shop" data-t="nav_shop"></a>
+      <a href="#track" data-t="nav_track"></a>
+      <label class="city"><span data-t="deliver_to"></span>
+        <select id="city"><option value="SJC"></option><option value="DEN"></option></select>
+      </label>
+      <button id="lang" class="ghost" type="button"></button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap" id="shop-view">
+  <section class="catalog" aria-label="Products">
+    <div class="filters">
+      <input id="search" type="search" autocomplete="off">
+      <div id="cats" class="chips" role="group"></div>
+    </div>
+    <div id="grid" class="grid" aria-live="polite"></div>
+  </section>
+
+  <aside class="cart" aria-label="Cart">
+    <h2 data-t="cart"></h2>
+    <ul id="lines" class="lines"></ul>
+    <p id="empty" class="muted" data-t="cart_empty"></p>
+    <dl id="quote" class="quote" hidden></dl>
+    <ul id="warnings" class="warnings"></ul>
+    <form id="checkout" class="checkout" hidden>
+      <h3 data-t="checkout"></h3>
+      <label><span data-t="name"></span><input id="name" required autocomplete="name"></label>
+      <label><span data-t="email"></span><input id="email" type="email" required autocomplete="email"></label>
+      <label><span data-t="zip"></span><input id="zip" required pattern="[0-9]{5}" inputmode="numeric" autocomplete="postal-code"><small id="zip-hint" class="muted"></small></label>
+      <button id="place" type="submit" class="primary" data-t="place_order"></button>
+      <p id="checkout-msg" class="msg" role="status"></p>
+    </form>
+  </aside>
+</main>
+
+<main class="wrap" id="track-view" hidden>
+  <section class="track">
+    <h2 data-t="track_title"></h2>
+    <form id="track-form" class="track-form">
+      <label><span data-t="order_number"></span><input id="order-id" inputmode="numeric" required></label>
+      <button class="primary" type="submit" data-t="track"></button>
+    </form>
+    <div id="tracking" aria-live="polite"></div>
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

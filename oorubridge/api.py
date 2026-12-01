@@ -11,7 +11,7 @@ import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, ValidationError
 
-from oorubridge import db, payments
+from oorubridge import db, payments, sellers
 from oorubridge.pricing import QuoteError, quote
 
 app = FastAPI(title="OoruBridge", version="0.1.0",
@@ -64,6 +64,27 @@ class PaymentEvent(BaseModel):
 class TrackingEvent(BaseModel):
     status: str = Field(examples=["shipped_from_blr"])
     location: str = Field(min_length=2, max_length=200, examples=["Bengaluru air cargo hub"])
+
+
+class NewSeller(BaseModel):
+    name: str = Field(min_length=2, max_length=100, examples=["Jayanagar Sweet Mane"])
+    area: str = Field(min_length=2, max_length=60, examples=["Jayanagar"], description="Bengaluru locality")
+    specialty: str = Field(min_length=2, max_length=200)
+    contact_email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    bank_ifsc: str = Field(pattern=r"^[A-Za-z]{4}0[A-Za-z0-9]{6}$", examples=["SBIN0001234"])
+    bank_account: str = Field(pattern=r"^[0-9]{9,18}$", description="Only the last 4 digits are stored")
+
+
+def current_seller(x_seller_key: str | None = Header(None), con=Depends(get_con)) -> dict:
+    try:
+        return sellers.seller_for_key(con, x_seller_key)
+    except sellers.Unauthorized as e:
+        raise HTTPException(401, str(e)) from e
+
+
+def require_admin(x_admin_key: str | None = Header(None)) -> None:
+    if not sellers.is_admin(x_admin_key):
+        raise HTTPException(403, "admin key required")
 
 
 @app.get("/health")
@@ -205,3 +226,32 @@ def get_tracking(order_id: int, con=Depends(get_con)) -> dict:
     if t is None:
         raise HTTPException(404, "order not found")
     return t
+
+
+@app.post("/sellers", status_code=201)
+def register_seller(req: NewSeller, con=Depends(get_con)) -> dict:
+    """A Bengaluru shop signs up. The API key is returned once; products stay hidden until staff verify the shop."""
+    try:
+        seller, key = sellers.create_seller(con, req.name.strip(), req.area.strip(), req.specialty.strip(),
+                                            req.contact_email, req.bank_ifsc, req.bank_account)
+    except sellers.Duplicate as e:
+        raise HTTPException(409, str(e)) from e
+    return {**seller, "api_key": key, "note": "store this key now; it can't be shown again"}
+
+
+@app.get("/sellers/me")
+def seller_profile(seller=Depends(current_seller)) -> dict:
+    return seller
+
+
+@app.get("/admin/sellers/pending", dependencies=[Depends(require_admin)])
+def pending_sellers(con=Depends(get_con)) -> list[dict]:
+    return sellers.pending_sellers(con)
+
+
+@app.post("/admin/sellers/{seller_id}/verify", dependencies=[Depends(require_admin)])
+def verify_seller(seller_id: int, con=Depends(get_con)) -> dict:
+    row = sellers.verify_seller(con, seller_id)
+    if row is None:
+        raise HTTPException(404, "seller not found")
+    return row

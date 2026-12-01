@@ -15,13 +15,15 @@ INSERT INTO shop.destinations (code, city, state, min_days, max_days, surcharge_
 INSERT INTO shop.shipping_rates (max_weight_g, price_usd) VALUES
     (500, 18.00), (1000, 28.00), (2000, 42.00), (5000, 78.00), (10000, 135.00), (20000, 240.00);
 
-INSERT INTO shop.sellers (name, area, specialty, verified, rating) VALUES
+INSERT INTO shop.sellers (name, area, specialty, verified, verified_at, rating)
+SELECT name, area, specialty, v, CASE WHEN v THEN now() END, rating FROM (VALUES
     ('Malleshwaram Sweet House',  'Malleshwaram',   'Mysore pak, chiroti and festival sweets', true, 4.7),
     ('Basavanagudi Masala Mane',  'Basavanagudi',   'Stone-ground spice powders',              true, 4.6),
     ('Chickpet Silk Centre',      'Chickpet',       'Mysore silk and Kanchipuram sarees',      true, 4.5),
     ('Gandhi Bazaar Coffee Works','Gandhi Bazaar',  'Fresh filter coffee blends',              true, 4.8),
-    ('Channapatna Toy Studio',    'Jayanagar',      'Lacquered wooden toys',                   false, 4.4),
-    ('Avenue Road Book Depot',    'Avenue Road',    'Kannada literature and children''s books', true, 4.3);
+    ('Channapatna Toy Studio',    'Jayanagar',      'Lacquered wooden toys',                   true, 4.4),
+    ('Avenue Road Book Depot',    'Avenue Road',    'Kannada literature and children''s books', true, 4.3)
+) AS t(name, area, specialty, v, rating);
 
 INSERT INTO shop.products (seller_id, name, category, description, price_inr, weight_g, shelf_life_days, stock) VALUES
     (1, 'Mysore Pak (500 g)',              'sweets_snacks', 'Ghee Mysore pak, vacuum packed',       420,  550, 30,  120),

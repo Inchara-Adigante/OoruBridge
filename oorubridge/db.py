@@ -23,7 +23,7 @@ def list_products(con, category=None, area=None, search=None, max_price_inr=None
         SELECT p.product_id, p.name, p.category, p.description, p.price_inr, p.weight_g, p.shelf_life_days,
                p.stock, s.name AS seller, s.area, s.verified
           FROM shop.products p JOIN shop.sellers s USING (seller_id)
-         WHERE p.active
+         WHERE p.active AND s.verified                     -- unverified shops are hidden from customers
            AND (%(category)s::text IS NULL OR p.category = %(category)s)
            AND (%(area)s::text IS NULL OR s.area ILIKE %(area)s)
            AND (%(search)s::text IS NULL OR p.name ILIKE '%%' || %(search)s || '%%'
@@ -34,8 +34,9 @@ def list_products(con, category=None, area=None, search=None, max_price_inr=None
 
 
 def products_by_id(con, ids: list[int]) -> dict[int, Product]:
-    rows = con.execute("""SELECT product_id, name, category, price_inr, weight_g, shelf_life_days
-                            FROM shop.products WHERE active AND product_id = ANY(%s)""", (ids,)).fetchall()
+    rows = con.execute("""SELECT p.product_id, p.name, p.category, p.price_inr, p.weight_g, p.shelf_life_days
+                            FROM shop.products p JOIN shop.sellers s USING (seller_id)
+                           WHERE p.active AND s.verified AND p.product_id = ANY(%s)""", (ids,)).fetchall()
     return {r["product_id"]: Product(**r) for r in rows}
 
 
@@ -99,9 +100,10 @@ def place_order(con, customer_id: int, qty: dict[int, int], idempotency_key: str
             if customer is None:
                 raise NotFound("customer not found")
             rows = con.execute("""
-                SELECT product_id, name, category, price_inr, weight_g, shelf_life_days, stock
-                  FROM shop.products WHERE active AND product_id = ANY(%s)
-                 ORDER BY product_id FOR UPDATE""", (list(qty),)).fetchall()
+                SELECT p.product_id, p.name, p.category, p.price_inr, p.weight_g, p.shelf_life_days, p.stock
+                  FROM shop.products p JOIN shop.sellers s USING (seller_id)
+                 WHERE p.active AND s.verified AND p.product_id = ANY(%s)
+                 ORDER BY p.product_id FOR UPDATE OF p""", (list(qty),)).fetchall()
             found = {r["product_id"]: r for r in rows}
             missing = sorted(set(qty) - set(found))
             if missing:

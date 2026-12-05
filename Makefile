@@ -2,7 +2,7 @@
 #   make setup DATABASE_URL=postgresql://postgres:postgres@localhost:5432/oorubridge
 PY ?= .venv/bin/python
 
-.PHONY: venv db setup run test
+.PHONY: venv db setup run test pipeline dashboard
 
 venv:
 	python3 -m venv .venv && $(PY) -m pip install -r requirements.txt
@@ -18,3 +18,9 @@ run:                ## API on http://localhost:8000 (interactive docs at /docs)
 
 test:
 	$(PY) -m pytest
+
+pipeline:           ## incremental load into the warehouse, freshness check, lake clean-up
+	$(PY) -m oorubridge.orchestrate run
+
+dashboard:          ## insights dashboard on http://localhost:8501
+	$(PY) -m streamlit run dashboard/app.py

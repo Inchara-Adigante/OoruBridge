@@ -31,3 +31,22 @@ jobs:
         run: python scripts/migrate.py --reset --seed
       - name: Tests
         run: python -m pytest -v
+
+  dags:
+    # Airflow pins its own dependency versions, so the DAGs are checked in their own environment.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Airflow
+        run: |
+          pip install "apache-airflow==2.10.4" pytest \
+            --constraint https://raw.githubusercontent.com/apache/airflow/constraints-2.10.4/constraints-3.12.txt
+      - name: DAGs import and are wired as documented
+        env:
+          AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+        run: |
+          airflow db migrate > /dev/null
+          python -m pytest -v tests_airflow

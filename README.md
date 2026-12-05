@@ -9,9 +9,9 @@ Malleshwaram, the masala mill in Basavanagudi, the silk centre in Chickpet) with
 Customers see one honest, all-in price in dollars before they order: item cost, international shipping, estimated
 import duty and fees, plus a delivery window and a warning if something perishable might not survive the trip.
 
-> **Status:** all six roadmap stages are done. Customers shop in English or Kannada, see one all-in price, order
-> without overselling, pay through a signed webhook and follow their parcel to the door. Shops manage their own
-> catalog, packing and INR payouts. Staff verify shops and read the insights.
+> **Status:** stages 0–5 are done. Customers shop in English or Kannada, see one all-in price, order without
+> overselling, pay through a signed webhook and follow their parcel to the door. Shops manage their own catalog,
+> packing and INR payouts. Staff verify shops and read the insights. Stage 6, the data platform, is in progress.
 
 ![OoruBridge storefront](docs/images/storefront-en.png)
 
@@ -156,6 +156,35 @@ Highlights from [docs/insights.md](docs/insights.md) (simulated data):
 | What sells? | Malleshwaram sweets are the top 3 in both cities; filter coffee is 4th |
 | Who earns the most? | Chickpet Silk Centre: ₹97.9 lakh from 622 orders (₹15,732 an order), against ₹787 an order for sweets |
 
+## Analytics pipeline
+
+The shop database is built for orders, not analysis. `python -m oorubridge.pipeline` copies what changed into a
+DuckDB warehouse with a star schema, in about a second:
+
+```mermaid
+flowchart LR
+    PG[("PostgreSQL<br/>shop")] -->|"incremental extract<br/>(events after the watermark)"| LAKE[("Parquet lake<br/>lake/raw/run=…")]
+    LAKE -->|"upsert by key<br/>one transaction"| WH[("DuckDB warehouse<br/>star schema")]
+    WH --> DQ{"9 quality checks<br/>+ reconciliation"}
+    DQ -->|pass: commit, move watermark| MARTS["marts: revenue, category × city,<br/>delivery SLA, shops, festivals, repeat buyers"]
+    DQ -->|fail: roll back, delete the run's files| RETRY["next run retries<br/>the same changes"]
+```
+
+- **Incremental.** Shipment events are an append-only change log, so a run takes the orders created or touched since
+  the last watermark (with all their events) and snapshots the small dimension tables. The watermark trails "now" by
+  5 minutes and the load upserts by key, so a transaction that commits late is picked up next time and nothing is
+  counted twice.
+- **Quality gates.** Totals add up, every order has items, keys resolve, statuses match the latest event, delivered
+  orders have a delivery time, and the warehouse has exactly as many orders as the shop. Any failure rolls the load
+  back and keeps the watermark, so the next run retries.
+- **Tested:** two incremental loads (with new orders and orders moving forward in between) produce **exactly the
+  same tables as a full rebuild**, row by row in both directions; a failing check leaves the warehouse untouched;
+  re-running changes nothing.
+- **No personal data.** Customers are kept as city and ZIP prefix only; no names, emails or full ZIP codes.
+
+On the simulated year (4,491 orders, 30,652 events) a full rebuild takes 0.6 s; the marts reproduce the insights
+above exactly (96% on time, Deepavali sweets 3.4×), a cross-check between the two implementations.
+
 ## Payments and tracking
 
 ```mermaid
@@ -187,7 +216,7 @@ Requirements: Python 3.11+ and PostgreSQL 16 (local, or `docker compose up -d`).
 make venv            # virtualenv + dependencies
 make setup           # create the database, apply migrations, load the sample catalog
 make run             # storefront on http://localhost:8000, API docs on /docs
-make test            # 66 tests: pricing, checkout and concurrency races, payments, tracking, sellers, payouts, insights, storefront
+make test            # 73 tests: pricing, checkout and concurrency races, payments, tracking, sellers, payouts, insights, pipeline, storefront
 ```
 
 With Docker's database, first run `export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/oorubridge`.
@@ -204,12 +233,14 @@ OoruBridge/
 │   ├── inventory.py      shops' own catalog, stock deltas, multi-shop packing
 │   ├── payouts.py        INR payouts with commission, each share paid once
 │   ├── simulate.py       a year of festival-shaped order history
+│   ├── pipeline.py       PostgreSQL -> Parquet lake -> DuckDB warehouse, incremental, quality-gated
 │   ├── static/           storefront: index.html, app.js, styles.css, i18n.json (English + Kannada)
 │   └── api.py            FastAPI app (customers, sellers, staff) + storefront
 ├── db/
 │   ├── migrations/       001 schema · 002 ZIP rules · 003 idempotency · 004 payments · 005 status rules
 │   │                     006 seller accounts · 007 packing · 008 payouts · 009 insights
 │   └── seed/             sample Bengaluru shops and products
+├── sql/                  warehouse.sql (star schema) · marts.sql
 ├── scripts/              migrate.py (once-only, checksummed; --seed) · insights_report.py
 ├── docs/                 insights.md, screenshots
 ├── tests/                66 tests across every feature
@@ -226,6 +257,7 @@ OoruBridge/
 | **3. Seller tools** | Onboarding with hashed API keys and staff verification, own catalog and stock deltas, multi-shop packing, payouts in INR | ✅ Done |
 | **4. Data & insights** | Insight views (best sellers per city, delivery performance, festival demand, shop revenue), staff and shop endpoints, a year of simulated history, generated report | ✅ Done |
 | **5. Frontend** | Storefront in English and Kannada: catalog, live all-in cart, checkout, tracking; light/dark, phone-friendly | ✅ Done |
+| **6. Data platform** | Incremental pipeline to a DuckDB star schema with quality gates ✅, insights dashboard, Airflow orchestration | In progress |
 
 ## Tech
 

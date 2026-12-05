@@ -185,6 +185,22 @@ flowchart LR
 On the simulated year (4,491 orders, 30,652 events) a full rebuild takes 0.6 s; the marts reproduce the insights
 above exactly (96% on time, Deepavali sweets 3.4×), a cross-check between the two implementations.
 
+## Insights dashboard
+
+`streamlit run dashboard/app.py` opens a dashboard for staff that reads **only the warehouse** (read-only), never the
+shop database, so analysis can't slow down checkout:
+
+![Insights dashboard](docs/images/dashboard.png)
+
+- **Headline numbers:** revenue, orders, average order, share delivered on time, median delivery time.
+- **Revenue by week** for each city, with the four festivals marked: the Deepavali peak is easy to see.
+- **What sells where** (units by category and city) and **festival demand** (how much more of each category sells in
+  the two weeks before each festival).
+- **Delivery promise** per city and the **shops** ranked by sales, with their earnings in lakh rupees.
+- **Pipeline health:** when the last run finished, how many checks passed, and recent runs.
+- Filter by city and date range. Tested headlessly with Streamlit's `AppTest`: every section renders, and the
+  numbers match the warehouse before and after filtering.
+
 ## Payments and tracking
 
 ```mermaid
@@ -236,6 +252,7 @@ OoruBridge/
 │   ├── pipeline.py       PostgreSQL -> Parquet lake -> DuckDB warehouse, incremental, quality-gated
 │   ├── static/           storefront: index.html, app.js, styles.css, i18n.json (English + Kannada)
 │   └── api.py            FastAPI app (customers, sellers, staff) + storefront
+├── dashboard/            app.py: Streamlit insights dashboard (reads the warehouse only)
 ├── db/
 │   ├── migrations/       001 schema · 002 ZIP rules · 003 idempotency · 004 payments · 005 status rules
 │   │                     006 seller accounts · 007 packing · 008 payouts · 009 insights
@@ -243,7 +260,7 @@ OoruBridge/
 ├── sql/                  warehouse.sql (star schema) · marts.sql
 ├── scripts/              migrate.py (once-only, checksummed; --seed) · insights_report.py
 ├── docs/                 insights.md, screenshots
-├── tests/                66 tests across every feature
+├── tests/                76 tests across every feature
 └── docker-compose.yml · Makefile · .github/workflows/ci.yml
 ```
 
@@ -257,8 +274,8 @@ OoruBridge/
 | **3. Seller tools** | Onboarding with hashed API keys and staff verification, own catalog and stock deltas, multi-shop packing, payouts in INR | ✅ Done |
 | **4. Data & insights** | Insight views (best sellers per city, delivery performance, festival demand, shop revenue), staff and shop endpoints, a year of simulated history, generated report | ✅ Done |
 | **5. Frontend** | Storefront in English and Kannada: catalog, live all-in cart, checkout, tracking; light/dark, phone-friendly | ✅ Done |
-| **6. Data platform** | Incremental pipeline to a DuckDB star schema with quality gates ✅, insights dashboard, Airflow orchestration | In progress |
+| **6. Data platform** | Incremental pipeline to a DuckDB star schema with quality gates ✅, insights dashboard ✅, Airflow orchestration | In progress |
 
 ## Tech
 
-Python, FastAPI, Pydantic, PostgreSQL 16 (PL/pgSQL triggers, advisory locks, analytics views), psycopg 3, HTML/CSS/JavaScript, pytest, Docker, GitHub Actions.
+Python, FastAPI, Pydantic, PostgreSQL 16 (PL/pgSQL triggers, advisory locks, analytics views), psycopg 3, DuckDB, Parquet (PyArrow), Streamlit, Altair, HTML/CSS/JavaScript, pytest, Docker, GitHub Actions.

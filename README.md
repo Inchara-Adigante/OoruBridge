@@ -9,9 +9,10 @@ Malleshwaram, the masala mill in Basavanagudi, the silk centre in Chickpet) with
 Customers see one honest, all-in price in dollars before they order: item cost, international shipping, estimated
 import duty and fees, plus a delivery window and a warning if something perishable might not survive the trip.
 
-> **Status:** stages 0–5 are done. Customers shop in English or Kannada, see one all-in price, order without
+> **Status:** stages 0–6 are done. Customers shop in English or Kannada, see one all-in price, order without
 > overselling, pay through a signed webhook and follow their parcel to the door. Shops manage their own catalog,
-> packing and INR payouts. Staff verify shops and read the insights. Stage 6, the data platform, is in progress.
+> packing and INR payouts. Staff verify shops and follow the business on a dashboard fed by an
+> hourly, quality-checked pipeline into a DuckDB warehouse, scheduled with Airflow.
 
 ![OoruBridge storefront](docs/images/storefront-en.png)
 
@@ -201,6 +202,31 @@ shop database, so analysis can't slow down checkout:
 - Filter by city and date range. Tested headlessly with Streamlit's `AppTest`: every section renders, and the
   numbers match the warehouse before and after filtering.
 
+## Orchestration
+
+The jobs around the pipeline are plain functions in `oorubridge/orchestrate.py`, so they run the same from Airflow,
+cron or a terminal (`make pipeline`); a non-zero exit status means something needs attention.
+
+```mermaid
+flowchart LR
+    L["load<br/>extract → lake → upsert → checks"] --> F{"freshness<br/>last run recent?<br/>nothing missed?"}
+    L --> P["prune lake<br/>runs older than 14 days,<br/>keeps the latest full run"]
+```
+
+| DAG | Schedule | What it does |
+|---|---|---|
+| `oorubridge_analytics_hourly` | every hour | incremental load, freshness check, lake clean-up |
+| `oorubridge_analytics_weekly_rebuild` | Sunday 02:00 UTC | the same with a full rebuild |
+
+- **One run at a time** (`max_active_runs=1`, no catch-up): each load starts from the last run's watermark.
+- **Retries with backoff** on the load (2 retries, 2 → 15 minutes). A failed quality check leaves the watermark where
+  it was, so a retry loads exactly the same changes. The freshness check never retries: a stale warehouse is
+  something to alert on.
+- **Freshness** fails if the last successful run is older than 2 hours, or if the shop has orders that changed more
+  than 2 hours ago and still aren't in the warehouse.
+- **Tested:** the jobs against a real database (fresh, stale, missed changes, clean-up, exit codes); the DAGs import in
+  real Airflow 2.10 in their own CI job and are wired as above. Both DAGs also ran end to end with `airflow dags test`.
+
 ## Payments and tracking
 
 ```mermaid
@@ -250,9 +276,11 @@ OoruBridge/
 │   ├── payouts.py        INR payouts with commission, each share paid once
 │   ├── simulate.py       a year of festival-shaped order history
 │   ├── pipeline.py       PostgreSQL -> Parquet lake -> DuckDB warehouse, incremental, quality-gated
+│   ├── orchestrate.py    scheduled jobs: load, freshness check, lake clean-up (CLI + used by the DAGs)
 │   ├── static/           storefront: index.html, app.js, styles.css, i18n.json (English + Kannada)
 │   └── api.py            FastAPI app (customers, sellers, staff) + storefront
 ├── dashboard/            app.py: Streamlit insights dashboard (reads the warehouse only)
+├── dags/                 Airflow DAGs: hourly incremental load, weekly full rebuild
 ├── db/
 │   ├── migrations/       001 schema · 002 ZIP rules · 003 idempotency · 004 payments · 005 status rules
 │   │                     006 seller accounts · 007 packing · 008 payouts · 009 insights
@@ -260,7 +288,7 @@ OoruBridge/
 ├── sql/                  warehouse.sql (star schema) · marts.sql
 ├── scripts/              migrate.py (once-only, checksummed; --seed) · insights_report.py
 ├── docs/                 insights.md, screenshots
-├── tests/                76 tests across every feature
+├── tests/                81 tests across every feature · tests_airflow/ (DAG checks, own CI job)
 └── docker-compose.yml · Makefile · .github/workflows/ci.yml
 ```
 
@@ -274,8 +302,8 @@ OoruBridge/
 | **3. Seller tools** | Onboarding with hashed API keys and staff verification, own catalog and stock deltas, multi-shop packing, payouts in INR | ✅ Done |
 | **4. Data & insights** | Insight views (best sellers per city, delivery performance, festival demand, shop revenue), staff and shop endpoints, a year of simulated history, generated report | ✅ Done |
 | **5. Frontend** | Storefront in English and Kannada: catalog, live all-in cart, checkout, tracking; light/dark, phone-friendly | ✅ Done |
-| **6. Data platform** | Incremental pipeline to a DuckDB star schema with quality gates ✅, insights dashboard ✅, Airflow orchestration | In progress |
+| **6. Data platform** | Incremental pipeline to a DuckDB star schema with quality gates, insights dashboard, Airflow orchestration with freshness checks | ✅ Done |
 
 ## Tech
 
-Python, FastAPI, Pydantic, PostgreSQL 16 (PL/pgSQL triggers, advisory locks, analytics views), psycopg 3, DuckDB, Parquet (PyArrow), Streamlit, Altair, HTML/CSS/JavaScript, pytest, Docker, GitHub Actions.
+Python, FastAPI, Pydantic, PostgreSQL 16 (PL/pgSQL triggers, advisory locks, analytics views), psycopg 3, DuckDB, Parquet (PyArrow), Streamlit, Altair, Apache Airflow, HTML/CSS/JavaScript, pytest, Docker, GitHub Actions.
